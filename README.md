@@ -1,167 +1,146 @@
-![language](https://img.shields.io/badge/language-python-239120)
-![platform](https://img.shields.io/badge/platform-windows%2011-0078d4)
-[![GitHub release](https://img.shields.io/github/v/release/czarchmA8/DesktopPet_v3)](#)
+<div align="center">
+
+# DesktopPet_v3
+
+![Python](https://img.shields.io/badge/python-3.13-3776ab?logo=python&logoColor=white)
+![Platform](https://img.shields.io/badge/platform-Windows%2011-0078d4)
+[![GitHub release](https://img.shields.io/github/v/release/czarchmA8/DesktopPet_v3)](https://github.com/czarchmA8/DesktopPet_v3/releases)
 ![status](https://img.shields.io/badge/status-in%20development-yellow)
 [![LICENSE](https://img.shields.io/github/license/czarchmA8/DesktopPet_v3)](./LICENSE.txt)
 
-<img width="1280" height="640" alt="social-preview" src="https://github.com/user-attachments/assets/2b336819-59cc-42f9-924e-b669a19ffa67" />
+[Download](#download) · [Modding](#modding) · [Documentation](docs/README.md) · [Report a bug](https://github.com/czarchmA8/DesktopPet_v3/issues)
 
-## 📄 About the Project
+<img width="100%" alt="DesktopPet_v3 banner" src="https://github.com/user-attachments/assets/2b336819-59cc-42f9-924e-b669a19ffa67" />
 
-**DesktopPet_v3** is a Python application that allows users to have an intelligent, physically simulated virtual pet on their desktop. The pet autonomously moves around the screen, interacts with system windows, responds to user actions, and maintains its own statistics system.
-
-> [!Caution]
-> development is still in progress, bugs may occur
-
----
-
-## 📸 Preview
-<div align="center">
-  <img width="800" height="450" alt="2026-06-22 18-40-51" src="https://github.com/user-attachments/assets/74f2b2ec-055e-4af8-a9c6-826a366df9b3" />
-  <img width="854" height="480" alt="2026-07-21 13-10-42" src="https://github.com/user-attachments/assets/4c0af889-84c4-46f5-ad65-d47d22764a54" />
-  <video src="https://github.com/user-attachments/assets/6198545f-e84f-4092-84f9-3ae283c6f808" width="1220" controls></video>
 </div>
 
-## ✨ Key Features
+## About
 
-- Animated GIF-based character with multiple states (walking, sitting, sleeping, falling)
-- Physics-driven movement — gravity, collisions, inertia
-- Mouse interactions — catch, drag, throw
-- Follows the active window around the desktop
-- Windows are treated as platforms for the pet and world objects to stand on
-- Dynamic window layering — the pet decides on its own when to bring itself to the front, not strictly tied to the currently active window
-- Interactive objects (balls, food) with collisions between pet and objects, and object-to-object
-- Stats system — happiness, health, hunger, sleepiness, shifting with interaction
-- Control panel for hotkeys, sound volume, FPS, debug level, and multi-language translations
-- Objects Editor — create and edit object hitboxes and physics properties from the control panel
-- Multi-process logging — colored console output, file logs, automatic cleanup
-- Debug mode with hitbox/collision overlay and live state panel
+DesktopPet_v3 is a Windows application that draws animated characters and objects directly on your desktop. Everything
+is drawn on transparent overlay layers placed at the right spot of the Windows z-order, so an entity can stand on a
+window, hide behind another one or follow the active window.
+
+> [!WARNING]
+> Development is still in progress. Bugs may occur and the mod API may still change.
+
+## Preview
+
+<div align="center">
+  <img src="https://github.com/user-attachments/assets/32303845-e3d1-425c-bd04-f0930ad01492" width="100%" height="auto" />
+  <video src="https://github.com/user-attachments/assets/981ff45f-9e3d-454a-bbf8-18a2ddefa0e0" width="100%" height="auto" ></video>
+  <video src="https://github.com/user-attachments/assets/70f43db4-a151-47a0-84a5-4a3efde00d9c" width="100%" height="auto" controls autoplay muted loop ></video>
+</div>
+
+## Key Features
+
+- Mod system with Lua and Python scripting: the behavior of every entity is defined by a mod
+- Drawing of images, shapes and text on layers that follow the z-order of the windows on your desktop
+- Information about windows for mods (position, state, stacking order), so entities can react to them
+- Mouse interaction: mods can make what they draw clickable, draggable and scrollable
+- Control panel to enable, order and trust mods, to spawn, show, hide, teleport and remove entities, and to set hotkeys, FPS and the language
+- Debug mode with a hitbox overlay and a live panel with the details of the selected entity
+- Multi-process logging: colored console output, file logs, automatic cleanup
+- Update checker with in-app notification dialog
 
 ---
 
-## 🚀 Installation
+## Download
 
 > [!NOTE]
 > Works only on Windows (for now). Mac and Linux may come later!
 
 **Requirements:** Python 3.13 and Windows 11.
 
+### Run from source
+
 1. **Clone the repository**
    ```bash
    git clone https://github.com/czarchmA8/DesktopPet_v3.git
    cd DesktopPet_v3
    ```
-   No Git? [Download ZIP](https://github.com/czarchmA8/DesktopPet_v3/archive/refs/heads/master.zip) and extract it instead.
+   No Git? [Download ZIP](https://github.com/czarchmA8/DesktopPet_v3/archive/refs/heads/master.zip) and extract it
+   instead.
 
-2. **Create a virtual environment (optional, but recommended)**
+2. **Install `uv`** (if you don't have it yet)
    ```bash
-   python -m venv .venv
-   .venv\Scripts\activate
+   winget install --id=astral-sh.uv -e
    ```
 
-3. **Install required libraries**
+3. **Install dependencies**
    ```bash
-   pip install -r requirements.txt
+   uv sync --group dev
    ```
 
-## ▶️ Running the Application
+4. **Compile translations**
+    ```bash
+    uv run python -m tools.update_languages
+    ```
 
-### Normal Launch
-
-```bash
-python main.py
-```
+5. **Run application**
+    ```bash
+    uv run python -m app.main
+    ```
 
 ### Launch Options with Arguments
 
 The application supports the following command-line parameters:
 
-| Argument  | Short | Type  | Description              | Default |
-|-----------|-------|-------|--------------------------|---------|
-| `--debug` | `-D`  | `int` | Debug level (0-2)        | `0`     |
+| Argument      | Short | Description                                                            | Default |
+|---------------|-------|------------------------------------------------------------------------|---------|
+| `--debug`     | `-D`  | Debug level 0-2 (0 = disabled)                                         | `0`     |
+| `--autostart` |       | Flag used internally by the autostart entry, you don't need to pass it | off     |
 
 ```bash
-python main.py --debug 0
+uv run python -m app.main --debug 2
 ```
 
-### Creating an .exe file (Windows, optional)
+### Creating an .exe file (Windows)
+
 If you want to create an executable .exe file, you can use the included build script:
+
 ```bash
-python tools/create_exe.py
-```
-or you can use the following command:
-```bash
-pyinstaller main.py --onedir --windowed --icon=icon.ico --name=DesktopPet_v3
+uv run python -m tools.create_exe
 ```
 
 ---
 
-## ⚙️ Configuration
+## Configuration
 
-All application settings are located in the `settings.json` file, with only some configurable through the control panel. It is recommended to change settings via the control panel to avoid errors. Some settings must be changed through the control panel to work correctly (e.g., `autostart`).
+All application settings are located in the `settings.json` file, with only some configurable through the control panel.
+It is recommended to change settings via the control panel to avoid errors. Some settings must be changed through the
+control panel to work correctly (e.g., `autostart`).
 
 ---
 
-## 🎯 Architecture and Performance
+## Modding
 
-### Multi-Process Architecture
+Mods add entities and their behavior to the application. They are written in Lua or Python and live in the `Mods/` folder.
 
-The application runs on two independent processes:
+> [!WARNING]
+> Lua mods run in a restricted sandbox, but **Python mods are not sandboxed**: they run inside the application process
+> with full access to your system. Install mods only from sources you trust.
+> Details: [Mod security](docs/modding/security.md).
 
-- **PET Process** — pet engine, physics, animations, window layer (z-order) management
-- **DASHBOARD Process** — control interface, settings handling
+- **Create a mod**: [Getting started](docs/modding/getting-started.md), with a complete example.
+- **API**: [concepts and entity lifecycle](docs/modding/api-reference.md). Documentation of individual functions shows up in your editor ([setup](docs/modding/editor-support.md)).
 
-Communication between processes occurs via a structured JSON protocol sent through `multiprocessing.Pipe`.
+## Troubleshooting
 
-### Project Structure
+- **Logs** are written to the `logs/` folder.
+- **A mod does not show up**. The reason should be written in the log (e.g. `Error loading mod "id": ...`).
+- **Reset settings**: close the application and delete `settings.json`, it is recreated from `settings.py` automatically.
+- **Something else?** [Open an issue](https://github.com/czarchmA8/DesktopPet_v3/issues) and attach the latest log file.
 
-#### Main structure of the application:
+## Contributing
 
-| File                              | Description                                                                                                                                                               |
-|:----------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **`main.py`**                     | **Starting point.** Launches `dashboard.py` and `desktop/app.py` as separate processes.                                                                                   |
-| **`logger_setup.py`**             | **Log management.** Handles message logging, file saving, and automatic cleanup of old log files.                                                                         |
-| **`utils_debug.py`**              | **Debugging utilities.** Debug info window, hitbox rendering, and general helper functions.                                                                               |
-| **`windows_layer.py`**            | **Window layering (Z-order).** Retrieves windows directly above and below a specified window handle (`hwnd`).                                                             |
-| **`dashboard/dashboard.py`**      | **Control Panel & GUI.** Central hub for application control, displaying statistics, settings, and object creation via interactive buttons, including a system tray icon. |
-| **`dashboard/objects_editor.py`** | **Objects Editor.** A GUI tool for automatically generating object shapes, and manually editing hitbox vertices and physics properties.                                   |
-| **`dashboard/translator.py`**     | **Translation System.** Manages dynamic, on-the-fly language switching within the application using registration callbacks.                                               |
-| **`desktop/app.py`**              | **Desktop manager.** Launches and manages the pet and world objects.                                                                                                      |
-| **`desktop/pet.py`**              | **Pet.** The virtual pet itself.                                                                                                                                          |
-| **`desktop/world_objects.py`**    | **World Objects.** Manages interactive, physical objects within the pet's environment.                                                                                    |
-| **`desktop/physics_utils.py`**    | **Physics utilities.** Helper module providing custom collision detection, data structures for shapes, Box2D unit conversions, and geometry simplification utilities.     |
-| **`requirements.txt`**            | **Dependencies list.** Contains external Python packages required by the project.                                                                                         |
-| **`settings.default.json`**       | **Default configuration.** Contains the baseline application settings used to initialize or restore settings.json                                                         |
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md). The rest of the documentation is in [docs/](docs/README.md).
 
-| Directory           | Description                                                                             |
-|:--------------------|:----------------------------------------------------------------------------------------|
-| **`logs/`**         | Stores application log files.                                                           |
-| **`Assets/`**       | Contains all project assets, including sounds, animations, and object images.           |
-| **`translations/`** | Contains Compiled Qt translation files (.qm) used for application internationalization. |
+## License
 
-#### Additional files and folders:
+This project is independently developed by czarchmA8. License details can be found in the [LICENSE.txt](LICENSE.txt) file.
 
-| File / Directory                | Description                                                                                                                                               |
-|:--------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **`requirements_dev.txt`**      | **Dependencies list.** Contains external Python packages required by additional scripts.                                                                  |
-| **`tools/`**                    | **Helper scripts.** Contains scripts useful only for the developer                                                                                        |
-| **`tools/create_exe.py`**       | **Executable builder.** Packages the application into a standalone `.exe` using PyInstaller.                                                              |
-| **`tools/run_tests.py`**        | **Test runner.** Runs the full code-quality pipeline: Ruff linting, MyPy type checking, dependency verification via `pipreqs`, and the pytest test suite. |
-| **`tools/update_languages.py`** | **Translation updater.** Automates the Qt translation workflow — regenerates `.ts` files from the source code and compiles them into `.qm` files.         |
-| **`.github/`**                  | **GitHub configuration.** Contains issue templates, the pull request template, and CI workflows.                                                          |
-| **`tests/`**                    | **Tests.** Contains the automated tests suite                                                                                                             |
-
-### Performance Optimizations
-
-- **BeginDeferWindowPos / EndDeferWindowPos** — batching z-order updates for all objects
-- **Cached Z-Order Neighbors** — optimized `get_immediate_neighbors_above_and_below()` function for benchmarking
+Built with PySide6, lupa, Box2D, pywin32, PyInstaller. The full dependency list is in [`pyproject.toml`](pyproject.toml).
 
 ---
 
 Thank you for visiting! If you like this project, consider giving it a star ⭐ — it helps others find it and is much appreciated!
-
----
-
-## 📄 License
-
-This project is independently developed by czarchmA8. License details can be found in the LICENSE file.

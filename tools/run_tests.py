@@ -1,10 +1,10 @@
-"""Local/CI code-quality pipeline runner.
+"""Local code-quality pipeline runner.
 
-Runs the quality-check pipeline used both locally and in CI:
+Runs the quality checks:
     1. Ruff - static lint check.
     2. MyPy - static type checking across the project.
-    3. Pipreqs - regenerates `tools/output/requirements.txt` from actual imports,
-       used as a sanity check that `requirements.txt` stays in sync with the code.
+    3. Pipreqs - regenerates `tools/output/requirements.txt` from actual imports and
+       prints it, to compare with the dependencies in `pyproject.toml` (it never fails the pipeline).
     4. Pytest - runs the automated test suite in `tests/`.
 
 Any step that fails (non-zero exit code) stops the pipeline immediately and
@@ -12,81 +12,86 @@ exits with status 1, so this script is suitable for use as a CI gate.
 """
 
 import os
-from pathlib import Path
+import subprocess
 import sys
 import importlib.metadata
+import pathspec
 
 import pytest # noqa: F401
 import mypy # noqa: F401
 import ruff # noqa: F401
 import pipreqs # noqa: F401
 
-def run_command(cmd: str, label: str) -> None:
+from tools import PROJECT_DIR
+
+TOOLS = ("ruff", "mypy", "pipreqs", "pytest")
+
+def run_command(cmd: list[str], label: str) -> None:
     """Run a shell command as a labeled pipeline step, aborting on failure."""
-    print(f"[#] Starting up \"{label}\": `{cmd}`")
-    exit_code = os.system(cmd)
-    if exit_code != 0:
-        print(f"[X] Step \"{label}\" failed (code {exit_code}).")
+    print(f'[#] Starting up "{label}": `{" ".join(cmd)}`')
+    process = subprocess.run(cmd)
+    if process.returncode != 0:
+        print(f'[X] Step "{label}" failed (code {process.returncode}).')
         sys.exit(1)
-    else:
-        print(f"[X] Step \"{label}\" completed successfully.")
+    print(f'[✅] Step "{label}" completed successfully.')
 
-def main():
-    """Runs the quality-check pipeline."""
-    MAIN_PATH = Path(__file__).parent.parent
-    os.chdir(MAIN_PATH)
+def get_ignored_dirs() -> list[str]:
+    """Returns a list of ignored top-level folders based on `.gitignore` and `.git/info/exclude`."""
+    gitignore_lines: list[str] = []
 
-    print(f"pytest=={pytest.__version__}")
-    print(f"pipreqs=={pipreqs.__version__}")
-    print(f"mypy=={importlib.metadata.version('mypy')}")
-    print(f"ruff=={importlib.metadata.version('ruff')}")
+    for gitignore_file in (PROJECT_DIR / ".gitignore", PROJECT_DIR / ".git" / "info" / "exclude"):
+        if gitignore_file.is_file():
+            gitignore_lines.extend(gitignore_file.read_text(encoding="utf-8").splitlines())
+    spec = pathspec.GitIgnoreSpec.from_lines(gitignore_lines)
 
-    print("[#] Getting the list of ignored folders...")
-    ignore_list: list = []
-    for ignore_path in (
-        (MAIN_PATH / ".gitignore"),
-        (MAIN_PATH / ".git" / "info" / "exclude"),
-    ):
-        for line in ignore_path.read_text(encoding="utf8").splitlines():
-            line = line.strip()
+    ignored_dirs: set[str] = set()
+    for entry in PROJECT_DIR.iterdir():
+        if entry.is_dir():
+            rel_path = entry.relative_to(PROJECT_DIR).as_posix()
+            if spec.match_file(f"{rel_path}/"):
+                ignored_dirs.add(rel_path)
 
-            if not line or line.startswith("#") or line.startswith("!") or "*" in line:
-                continue
+    return sorted(ignored_dirs)
 
-            line = line.lstrip("/").rstrip("/")
+def run_ruff() -> None:
+    run_command(["uv", "run", "ruff", "check", ".", "--select", "F"], "Lint (Ruff)")
 
-            path = MAIN_PATH / line
-            if path.is_dir():
-                ignore_list.append(line)
-    ignore_list = sorted(set(ignore_list))
-    print(f"Ignored folders: {ignore_list}")
-
+def run_mypy() -> None:
     run_command(
-        "python -m ruff check . --select F",
-        "Checking Code Formatting (Ruff)"
+        ["uv", "run", "mypy", ".", "--ignore-missing-imports", "--exclude-gitignore"],
+        "Type check (MyPy)",
     )
 
-    ignore_str: str = "(" + "|".join([f.replace(".", "\\.") for f in ignore_list]) + ")"
-    run_command(
-        f'python -m mypy . --ignore-missing-imports --exclude "{ignore_str}"',
-        "Checking Code Formatting (MyPy)",
-    )
+def run_pipreqs(ignored_dirs: list[str]) -> None:
+    requirements_path = PROJECT_DIR / "tools" / "output" / "requirements.txt"
+    requirements_path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = ["uv", "run", "pipreqs", ".", "--mode", "no-pin", "--savepath", str(requirements_path), "--force", "--encoding=utf-8"]
 
-    ignore_str = ",".join(ignore_list)
-    requirements_path = MAIN_PATH / "tools" / "output" / "requirements.txt"
-    run_command(
-        f'pipreqs . --mode no-pin --savepath tools/output/requirements.txt --force --encoding=utf-8 --ignore "{ignore_str}"',
-        "Checking library dependencies",
-    )
-    print(f"{str(requirements_path.relative_to(MAIN_PATH))}:")
+    if ignored_dirs:
+        cmd += ["--ignore", ",".join(ignored_dirs)]
+    run_command(cmd, "Library dependencies (Pipreqs)")
+
+    print(f"{requirements_path.relative_to(PROJECT_DIR)}:")
     print(requirements_path.read_text("utf-8"))
 
-    run_command(
-        "python -m pytest tests/ -v --tb=short",
-        "Running tests"
-    )
+def run_pytest() -> None:
+    run_command(["uv", "run", "pytest", "tests/", "-v", "--tb=short"], "Tests (Pytest)")
+
+def run_tests() -> None:
+    """Runs the quality-check pipeline."""
+    os.chdir(PROJECT_DIR)
+    for tool in TOOLS:
+        print(f"{tool}=={importlib.metadata.version(tool)}")
+
+    ignored_dirs = get_ignored_dirs()
+    print(f"Ignored folders: {ignored_dirs}")
+
+    run_ruff()
+    run_mypy()
+    run_pipreqs(ignored_dirs)
+    run_pytest()
 
     print("[#] All tests completed successfully")
 
 if __name__ == "__main__":
-    main()
+    run_tests()
