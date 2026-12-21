@@ -290,17 +290,17 @@ class ModsManager:
                 entity_callbacks = self.displayed_entities_callbacks[self.shared_data.selected_entity_instance_id]
                 data = entity_callbacks.get_info_func()
                 if data is not None:
-                    self.shared_data.entity_details = dict(data)
+                    self.shared_data.selected_entity_details = dict(data)
                 else:
-                    self.shared_data.entity_details = {}
+                    self.shared_data.selected_entity_details = {}
             except Exception:
                 entity_id = self.shared_data.displayed_entities.get(self.shared_data.selected_entity_instance_id)
                 log.error(f'Error in get_info of selected entity "{entity_id}" ({self.shared_data.selected_entity_instance_id}), entity removed:\n{traceback.format_exc()}')
                 self.kill_entity(self.shared_data.selected_entity_instance_id)
                 self.shared_data.selected_entity_instance_id = None
-                self.shared_data.entity_details = {}
+                self.shared_data.selected_entity_details = {}
         else:
-            self.shared_data.entity_details = {}
+            self.shared_data.selected_entity_details = {}
 
         # Updating the mouse button state: pressed -> holding and released -> remove
         for button, event in dict(self.mouse_events).items():

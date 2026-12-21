@@ -55,7 +55,7 @@ What mods can and cannot do: [Mod security](modding/security.md). Mods talk to t
 2. Pending commands from the DASHBOARD are handled (spawn, kill, show, hide and teleport an entity; kill, show and hide all entities; close the application).
 3. `WindowsWatcher.clear_cache()` drops the cached window information, but only if the z-order changed since the last frame.
 4. All drawing commands of the previous frame are cleared and `ModsManager.tick()` runs: global mod `tick`, instance `tick_func`, publishing the details of the selected entity, advancing the mouse button states and resetting the scroll ([rules](modding/api-reference.md#concepts)), and sending the spawnable entity list to the DASHBOARD when it changed.
-5. A `TransparentWindow` layer is created for every window that has drawing commands and placed directly above that window in the z-order (one `DeferWindowPos` batch). Layers of windows that have nothing to draw are closed.
+5. A `TransparentWindow` layer is created for every window that has drawing commands and placed directly above that window in the z-order (one `DeferWindowPos` batch). Layers of windows that have nothing to draw are closed. The `"top"` layer is created at startup, stays always on top and is never closed.
 6. Every layer is repainted with its commands.
 
 Mouse input goes the other way: each layer receives the Qt mouse and wheel events, hit-tests them against the shapes drawn with a `hit_id` (rules in the [API reference](modding/api-reference.md#concepts)) and stores the result in `ModsManager`, where `ModAPI` reads it during the next frame.

@@ -24,8 +24,10 @@ they can read and write your files, access the network, start programs and reach
 
 This applies to Lua and Python mods alike. A mod can:
 
-- **See your windows.** It learns the titles, positions, sizes, state (minimized, maximized, fullscreen, focused) and
-  stacking order of all windows, including those of other programs. Titles often reveal what you are working on.
+- **See your windows.** It learns the titles, positions, sizes, state (minimized, maximized, fullscreen, focused),
+  class names and stacking order of all windows, including those of other programs, and which program owns each of
+  them (process ID, file name and full path of the executable). Titles often reveal what you are working on.
+- **Read the application settings**, such as hotkeys, window blacklists and the list of trusted mods.
 - **Follow your mouse.** It knows where the cursor is at any moment and receives mouse button and scroll events.
 - **Draw anywhere on the desktop**, over any window, including content that imitates other programs.
 - **Manage entities.** It can spawn entities, see which entity is selected in the control panel and

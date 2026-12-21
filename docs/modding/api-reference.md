@@ -14,16 +14,22 @@ callbacks `create_func` returns) is written there.
 |------------------|-------------------------------------------------------------------------------------|
 | `ModAPI.Mod`     | Metadata of the running mod, read from its `about.json`.                            |
 | `ModAPI.Entity`  | Registering, spawning and removing entities, selection, input on a specific entity. |
-| `ModAPI.Overlay` | Windows, screens and drawing.                                                       |
+| `ModAPI.Window`  | Information about windows of other programs (title, rectangle, state, process).     |
+| `ModAPI.Screen`  | Monitors: sizes, rectangles, scale factor, refresh rate.                            |
+| `ModAPI.Overlay` | Drawing on the layers above windows.                                                |
+| `ModAPI.Media`   | Loading animations, videos and sounds.                                              |
 | `ModAPI.Mouse`   | Cursor position, button state and scroll.                                           |
 | `ModAPI.Logger`  | Writing to the application log.                                                     |
+
+`ModAPI.app_settings` is a read-only copy of the application settings, refreshed every frame.
 
 ## Concepts
 
 **Windows and layers.** Drawing functions take a window handle `hwnd`. The application creates a transparent layer
 for that window and places it directly above it in the z-order (below the windows that are above it). A layer exists
-only while something is drawn on it in the current frame. Handles come from the window functions of `ModAPI.Overlay`.
+only while something is drawn on it in the current frame. Handles come from the functions of `ModAPI.Window`.
 A window can be closed at any time, so a mod that keeps an `hwnd` between frames should check that it still exists.
+Instead of a handle, drawing functions also accept `"top"`: a layer that is always above all windows.
 
 **Coordinates.** Drawing coordinates are whole pixels in the coordinate space of the overlay, which covers the whole
 virtual desktop (all monitors). The point (0, 0) is the top left corner of the main screen, and monitors to the left or

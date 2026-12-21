@@ -399,7 +399,7 @@ class MainWindow(QMainWindow):
 
         self.update_label_check_for_updates()
 
-        self._update_entity_debug_details(self.shared_data.entity_details)
+        self._update_entity_debug_details(self.shared_data.selected_entity_details)
 
     def _handle_ipc_commands(self) -> None:
         """Checks messages from other processes"""

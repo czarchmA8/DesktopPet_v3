@@ -63,9 +63,11 @@ The concepts and the entity lifecycle are in the [API reference](api-reference.m
 
 - `print(...)` and `ModAPI.Logger` write to the application log (`logs/`).
 - If the script fails while loading, the mod is not started and `Error in mod code "<id>": ...` is logged.
-- Errors raised inside `tick` or a callback are not caught by the loader. They are treated as a crash of the
-  desktop process: the application closes and shows the crash dialog, and the list of enabled mods is saved under the
-  name `ERROR` in the saved mod lists, with all mods disabled for the next start.
+- An error in `tick_func` or `get_info_func` of an instance is logged and only that instance is removed.
+- Errors raised anywhere else are not caught by the loader: in the global `tick`, in `create_func`, and in `show_func`,
+  `hide_func`, `teleport_func` and `delete_func`. They are treated as a crash of the desktop process: the application
+  closes and shows the crash dialog, and the list of enabled mods is saved under the name `ERROR` in the saved mod
+  lists, with all mods disabled for the next start.
 
 ## 6. Complete example
 
@@ -79,8 +81,8 @@ needed here.
 ```lua
 print(string.format('Running a lua script from a mod "%s"', ModAPI.Mod.id))
 -- Get the handle of the active window to render over it
-window_hwnd = ModAPI.Overlay.get_foreground_hwnd()
-ModAPI.Logger.debug("Window title: " .. ModAPI.Overlay.get_title(window_hwnd))
+window_hwnd = ModAPI.Window.get_foreground_hwnd()
+ModAPI.Logger.debug("Window title: " .. ModAPI.Window.get_title(window_hwnd))
 
 -- Creates a single entity instance
 function create_entity(instance_id)
@@ -88,7 +90,6 @@ function create_entity(instance_id)
     local speed_x, speed_y = 120, 120 -- pixels per second
     local visible = true
 
-    local screen_width, screen_height = ModAPI.Overlay.get_primary_screen_size()
     local image_width = 300
     local image_height = 150
 
@@ -104,26 +105,31 @@ function create_entity(instance_id)
             pos = string.format("%d, %d", math.floor(x), math.floor(y)),
         } end,
         tick_func = function(dt, hitbox_overlay)
+            -- Read the screen size every frame, so changes of resolution or monitors are picked up
+            local screen_rect = { ModAPI.Screen.get_virtual_rect() }
+            local min_x, min_y, max_x, max_y = screen_rect[1], screen_rect[2], screen_rect[3], screen_rect[4]
+
             -- The window we draw over may have been closed: pick the foreground window instead
-            if not ModAPI.Overlay.exists(window_hwnd) then
-                window_hwnd = ModAPI.Overlay.get_foreground_hwnd()
+            if not ModAPI.Window.exists(window_hwnd) then
+                window_hwnd = ModAPI.Window.get_foreground_hwnd()
             end
 
             -- Bounce logic for screen edges. Moving by `speed * dt` keeps the speed independent of the FPS
             x = x + speed_x * dt
-            if x >= screen_width - image_width then
-                x = screen_width - image_width
+            if x >= max_x - image_width then
+                x = max_x - image_width
                 speed_x = -math.abs(speed_x)
-            elseif x <= 0 then
-                x = 0
+            elseif x <= min_x then
+                x = min_x
                 speed_x = math.abs(speed_x)
             end
+
             y = y + speed_y * dt
-            if y >= screen_height - image_height then
-                y = screen_height - image_height
+            if y >= max_y - image_height then
+                y = max_y - image_height
                 speed_y = -math.abs(speed_y)
-            elseif y <= 0 then
-                y = 0
+            elseif y <= min_y then
+                y = min_y
                 speed_y = math.abs(speed_y)
             end
 
