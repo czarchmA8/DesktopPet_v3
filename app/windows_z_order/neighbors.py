@@ -20,6 +20,9 @@ List_Classes: FilterList   = {"BlackList": True,  "List": ["Progman", "Shell_Tra
 List_Titles: FilterList    = {"BlackList": True,  "List": []}
 List_exe_paths: FilterList = {"BlackList": True,  "List": []}
 
+# Windows that are never real, whatever their current style (the application's own overlays)
+ignored_hwnds: set[int] = set()
+
 # ---------------------------------------------------------------------------
 # Module-level DWM handle
 # ---------------------------------------------------------------------------
@@ -71,6 +74,8 @@ def is_real_window(hwnd: int) -> bool:
     """
 
     # Tier 1 ----------------------------------------------------------------
+    if hwnd in ignored_hwnds:
+        return False
     if not win32gui.IsWindowVisible(hwnd):
         return False
     if win32gui.IsIconic(hwnd):

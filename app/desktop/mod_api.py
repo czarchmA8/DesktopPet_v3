@@ -401,7 +401,7 @@ class ModAPI:
                 return 0
 
     class _Window:
-        """Windows and screens."""
+        """Windows: state, geometry, process, search and z-order."""
 
         def __init__(self, mod_api: ModAPI) -> None:
             self._mod_api = mod_api
@@ -409,6 +409,12 @@ class ModAPI:
         def exists(self, hwnd: int) -> bool:
             """Returns whether `hwnd` is still a valid window."""
             return self._mod_api._mods_manager.overlay_manager.watcher.window_exists(hwnd)
+
+        def is_real_window(self, hwnd: int) -> bool | None:
+            """Returns whether `hwnd` is a real window: visible, not minimized, not hidden by the system (e.g. on another
+            virtual desktop), not owned by another window, not click-through, with a title, larger than 1x1 and not
+            excluded by the application's filters. None if the window does not exist."""
+            return self._mod_api._mods_manager.overlay_manager.watcher.is_real_window(hwnd)
 
         def is_visible(self, hwnd: int) -> bool | None:
             """Returns whether `hwnd` has the visible style (a minimized window still counts as visible)."""
@@ -480,39 +486,40 @@ class ModAPI:
             the window does not exist or its process cannot be queried (protected system processes)."""
             return self._mod_api._mods_manager.overlay_manager.watcher.get_window_executable_path(hwnd)
 
-        def get_windows(self, visible_only: bool = True) -> list[int]:
+        def get_windows(self, real_only: bool = True) -> list[int]:
             """Returns the hwnds of all top-level windows, from the topmost to the bottommost in the z-order.
-            With `visible_only` (default) hidden windows are skipped; minimized windows still count as visible.
-            The list also contains helper and tool windows (many have an empty title) and may contain this
-            application's own overlay windows, so filter it when you need real windows."""
-            return self._mod_api._mods_manager.overlay_manager.watcher.get_all_windows(visible_only)
+            With `real_only` (default) only real windows are returned (see `is_real_window`), so minimized windows
+            are skipped. Without it the list also contains hidden, helper and overlay windows."""
+            return self._mod_api._mods_manager.overlay_manager.watcher.get_all_windows(real_only)
 
-        def find_windows(self, title: str, exact: bool = False, case_sensitive: bool = False, visible_only: bool = True) -> list[int]:
+        def find_windows(self, title: str, exact: bool = False, case_sensitive: bool = False, real_only: bool = True) -> list[int]:
             """Returns the hwnds of all top-level windows whose title contains `title` (or equals it with `exact`),
-            from the topmost to the bottommost. The match ignores case unless `case_sensitive`. An empty `title` matches nothing."""
-            return self._mod_api._mods_manager.overlay_manager.watcher.find_windows(title, exact, case_sensitive, visible_only)
+            from the topmost to the bottommost. The match ignores case unless `case_sensitive`. An empty `title` matches nothing.
+            With `real_only` (default) only real windows are searched (see `is_real_window`)."""
+            return self._mod_api._mods_manager.overlay_manager.watcher.find_windows(title, exact, case_sensitive, real_only)
 
-        def find_window(self, title: str, exact: bool = False, case_sensitive: bool = False, visible_only: bool = True) -> int | None:
+        def find_window(self, title: str, exact: bool = False, case_sensitive: bool = False, real_only: bool = True) -> int | None:
             """Returns the hwnd of the topmost window whose title contains `title` (or equals it with `exact`), or None."""
-            matches = self.find_windows(title, exact, case_sensitive, visible_only)
+            matches = self.find_windows(title, exact, case_sensitive, real_only)
             return matches[0] if matches else None
 
-        def find_windows_by_process(self, process_name: str, visible_only: bool = True) -> list[int]:
+        def find_windows_by_process(self, process_name: str, real_only: bool = True) -> list[int]:
             """Returns the hwnds of all top-level windows owned by a program called `process_name`, from the topmost to
             the bottommost. The match is on the executable file name and ignores case; a name without an extension also
-            matches the file name without its extension ("notepad" matches "notepad.exe"). An empty name matches nothing."""
-            return self._mod_api._mods_manager.overlay_manager.watcher.find_windows_by_process(process_name, visible_only)
+            matches the file name without its extension ("notepad" matches "notepad.exe"). An empty name matches nothing.
+            With `real_only` (default) only real windows are searched (see `is_real_window`)."""
+            return self._mod_api._mods_manager.overlay_manager.watcher.find_windows_by_process(process_name, real_only)
 
-        def find_window_by_process(self, process_name: str, visible_only: bool = True) -> int | None:
+        def find_window_by_process(self, process_name: str, real_only: bool = True) -> int | None:
             """Returns the hwnd of the topmost window owned by a program called `process_name` (see `find_windows_by_process`), or None."""
-            matches = self.find_windows_by_process(process_name, visible_only)
+            matches = self.find_windows_by_process(process_name, real_only)
             return matches[0] if matches else None
 
         # --- Z-order ---
 
         def get_real_window_above(self, hwnd: int) -> tuple[int | None, int | None]:
             """Returns a tuple containing:
-            - hwnd of the nearest visible window above `hwnd` (skipping overlays), or None.
+            - hwnd of the nearest real window (see `is_real_window`) above `hwnd`, or None.
             - hwnd of the window directly above `hwnd` in the z-order, or None.
             """
             return self._mod_api._mods_manager.overlay_manager.watcher.get_real_window_above(hwnd)
@@ -523,7 +530,7 @@ class ModAPI:
 
         def get_real_window_below(self, hwnd: int) -> tuple[int | None, int | None]:
             """Returns a tuple containing:
-            - hwnd of the nearest visible window below `hwnd` (skipping overlays), or None.
+            - hwnd of the nearest real window (see `is_real_window`) below `hwnd`, or None.
             - hwnd of the window directly below `hwnd` in the z-order, or None.
             """
             return self._mod_api._mods_manager.overlay_manager.watcher.get_real_window_below(hwnd)

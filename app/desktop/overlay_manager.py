@@ -14,6 +14,7 @@ import app.logger as logger
 from app import config
 from app.ipc import IpcChannel, SharedState
 from app.windows_z_order.watcher import WindowsWatcher
+from app.windows_z_order.neighbors import ignored_hwnds
 from app.desktop.mods_manager import ModsManager
 from app.desktop.input_events import InputState, MouseButtonEvent
 
@@ -26,7 +27,7 @@ class TransparentWindow(QWidget):
         self.always_on_top: bool = always_on_top
 
         self.setWindowTitle("TransparentWindow")
-        flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
+        flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool | Qt.WindowType.WindowDoesNotAcceptFocus
         if self.always_on_top:
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
@@ -42,12 +43,17 @@ class TransparentWindow(QWidget):
 
         self.target_hwnd: int = target_hwnd
         self.hwnd_self = int(self.winId())
+        ignored_hwnds.add(self.hwnd_self)
 
         self.draw_commands: list = []
 
         self.show()
         self._click_through: bool | None = None
         self._set_click_through(True)
+
+    def closeEvent(self, event) -> None:
+        ignored_hwnds.discard(self.hwnd_self)
+        super().closeEvent(event)
 
     def _set_click_through(self, enabled: bool) -> None:
         if self._click_through == enabled:
@@ -327,6 +333,7 @@ class OverlayManager(QApplication):
 
         # Timer / dt
         self.refresh_timer = QTimer(self)
+        self.refresh_timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.refresh_timer.timeout.connect(self.tick)
         self.refresh_timer.start(1000 // self.shared_data.settings["FPS"])
         self._last_tick_time = time.perf_counter()
@@ -355,19 +362,24 @@ class OverlayManager(QApplication):
 
         self.process_timer.start("update z-order")
         # Creating and updating z-order `TransparentWindow`
-        if self.draw_commands:
-            hdwp = self.user32.BeginDeferWindowPos(len(self.draw_commands))
-            flags = win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE
-            for hwnd in self.draw_commands.keys():
-                if not isinstance(hwnd, int):
-                    continue
-                if hwnd not in self.transparent_windows:
-                    self.transparent_windows[hwnd] = TransparentWindow(hwnd, self.mods_manager)
-                    title = self.watcher.get_window_title(hwnd)
-                    log.debug(f'A new layer has been created on the window {hwnd} ({title})')
-
-                hdwp = self.user32.DeferWindowPos(hdwp, self.transparent_windows[hwnd].hwnd_self, self.watcher.get_window_above(hwnd), 0, 0, 0, 0, flags)
-            self.user32.EndDeferWindowPos(hdwp)
+        moves: list[tuple[int, int]] = [] # (overlay hwnd, insert after)
+        for hwnd in self.draw_commands:
+            if not isinstance(hwnd, int):
+                continue
+            if hwnd not in self.transparent_windows:
+                self.transparent_windows[hwnd] = TransparentWindow(hwnd, self.mods_manager)
+                title = self.watcher.get_window_title(hwnd)
+                log.debug(f'A new layer has been created on the window {hwnd} ({title})')
+            if not self.watcher.window_exists(hwnd):
+                continue
+            overlay = self.transparent_windows[hwnd].hwnd_self
+            try:
+                above = self.watcher.get_window_above(hwnd)
+                if above != overlay:
+                    moves.append((overlay, self._insert_after(hwnd, overlay, above)))
+            except win32gui.error:
+                continue
+        self._move_overlays(moves)
 
         # Deleting a `TransparentWindow` if the window assigned to it does not exist
         for hwnd in list(self.transparent_windows):
@@ -381,16 +393,41 @@ class OverlayManager(QApplication):
         self.process_timer.stop("update z-order")
 
         self.process_timer.start("windows paint_tick")
-        for hwnd, draw_commands in self.draw_commands.items():
-            if not isinstance(hwnd, int) and hwnd != "top":
-                continue
-            self.transparent_windows[hwnd].draw_commands = draw_commands
-        for window in self.transparent_windows.values():
-            window.repaint()
+        for key, window in self.transparent_windows.items():
+            commands = self.draw_commands.get(key, []) # empty list clears what was drawn last frame
+            if commands != window.draw_commands:
+                window.draw_commands = commands
+                window.repaint()
             window.update_click_through()
         self.process_timer.stop("windows paint_tick")
 
         self.process_timer.stop("tick")
+
+    @staticmethod
+    def _is_topmost(hwnd: int) -> bool:
+        return bool(win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE) & win32con.WS_EX_TOPMOST)
+
+    def _insert_after(self, target: int, overlay: int, above: int | None) -> int:
+        """`hWndInsertAfter` that puts `overlay` directly above `target`. An overlay of a normal window
+        must not be inserted after an always-on-top one, because it could become always-on-top too."""
+        if self._is_topmost(target):
+            return above or win32con.HWND_TOPMOST
+        if above and not self._is_topmost(above):
+            return above
+        return win32con.HWND_NOTOPMOST if self._is_topmost(overlay) else win32con.HWND_TOP
+
+    def _move_overlays(self, moves: list[tuple[int, int]]) -> None:
+        """Changes the z-order of all overlays in one operation."""
+        if not moves:
+            return
+        flags = win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE
+        hdwp = self.user32.BeginDeferWindowPos(len(moves))
+        for overlay, insert_after in moves:
+            if not hdwp:
+                break
+            hdwp = self.user32.DeferWindowPos(hdwp, overlay, insert_after, 0, 0, 0, 0, flags)
+        if not hdwp or not self.user32.EndDeferWindowPos(hdwp):
+            log.warning("Failed to update the z-order of the overlays")
 
     def _handle_ipc_commands(self) -> None:
         """Checks messages from other processes"""

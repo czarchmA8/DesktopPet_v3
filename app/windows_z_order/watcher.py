@@ -12,7 +12,7 @@ import win32con
 import win32gui
 import win32process
 
-from app.windows_z_order.neighbors import get_real_window_above, get_real_window_below, get_window_above, get_window_below
+from app.windows_z_order.neighbors import clear_exe_cache, is_real_window, get_real_window_above, get_real_window_below, get_window_above, get_window_below
 from app.desktop.physics_utils import XYXY_Rectangle
 
 # ---------------------------------------------------------------------------
@@ -31,6 +31,9 @@ EVENT_OBJECT_HIDE           = 0x8003
 EVENT_OBJECT_REORDER        = 0x8004
 EVENT_OBJECT_LOCATIONCHANGE = 0x800B
 EVENT_OBJECT_NAMECHANGE     = 0x800C
+EVENT_OBJECT_CLOAKED        = 0x8017
+EVENT_OBJECT_UNCLOAKED      = 0x8018
+DWMWA_EXTENDED_FRAME_BOUNDS = 9
 
 WINEVENT_OUTOFCONTEXT = 0x0000
 OBJID_WINDOW = 0
@@ -38,6 +41,7 @@ CHILDID_SELF = 0
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
 _user32 = ctypes.windll.user32
+_dwmapi = ctypes.WinDLL("dwmapi")
 
 _WinEventProcType = ctypes.WINFUNCTYPE(
     None,
@@ -110,11 +114,12 @@ class WindowsWatcher:
 
         self._rect_cache: dict[int, XYXY_Rectangle | None] = {}
         self._client_rect_cache: dict[int, XYXY_Rectangle] = {}
-        self._window_list_cache: dict[bool, list[int]] = {}
+        self._window_list_cache: list[int] | None = None
         self._title_cache: dict[int, str] = {}
         self._executable_path_cache: dict[int, tuple[int, str | None]] = {} # hwnd -> (process id, executable path or None). The pid guards against a reused hwnd.
         self._foreground_window_cache: int | None = None
         self._window_exists_cache: dict[int, bool] = {}
+        self._real_window_cache: dict[int, bool] = {}
         self._visible_window_cache: dict[int, bool] = {}
         self._minimized_window_cache: dict[int, bool] = {}
         self._maximized_window_cache: dict[int, bool] = {}
@@ -131,6 +136,7 @@ class WindowsWatcher:
             self._client_rect_cache.clear()
             self._title_cache.clear()
             self._executable_path_cache.clear()
+            self._real_window_cache.clear()
             self._z_order_changes_detected = True
         self._started.clear()
         self._start_error = None
@@ -173,16 +179,14 @@ class WindowsWatcher:
         msg = wintypes.MSG()
         _user32.PeekMessageW(ctypes.byref(msg), None, win32con.WM_USER, win32con.WM_USER, win32con.PM_NOREMOVE)
 
+        hook_d = _user32.SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, 0, self._callback, 0, 0, WINEVENT_OUTOFCONTEXT)
         hook_a = _user32.SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, 0, self._callback, 0, 0, WINEVENT_OUTOFCONTEXT)
         hook_b = _user32.SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_REORDER, 0, self._callback, 0, 0, WINEVENT_OUTOFCONTEXT)
         hook_c = _user32.SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, 0, self._location_callback, 0, 0, WINEVENT_OUTOFCONTEXT)
-        if not hook_a or not hook_b or not hook_c:
-            if hook_a:
-                _user32.UnhookWinEvent(hook_a)
-            if hook_b:
-                _user32.UnhookWinEvent(hook_b)
-            if hook_c:
-                _user32.UnhookWinEvent(hook_c)
+        hooks = (hook_a, hook_b, hook_c, hook_d)
+        if not all(hooks):
+            for hook in filter(None, hooks):
+                _user32.UnhookWinEvent(hook)
             self._start_error = OSError("SetWinEventHook failed")
             self._started.set()
             return
@@ -191,9 +195,8 @@ class WindowsWatcher:
         try:
             win32gui.PumpMessages() # blocks until WM_QUIT (see stop())
         finally:
-            _user32.UnhookWinEvent(hook_a)
-            _user32.UnhookWinEvent(hook_b)
-            _user32.UnhookWinEvent(hook_c)
+            for hook in hooks:
+                _user32.UnhookWinEvent(hook)
 
     def _on_event(self, hook, event, hwnd, id_object, id_child, id_thread, event_time):
         """Handles z-order-relevant events (foreground/create/destroy/reorder/...)."""
@@ -201,9 +204,10 @@ class WindowsWatcher:
             return
         if event == EVENT_OBJECT_DESTROY and hwnd:
             with self._lock:
-                for cache in (self._rect_cache, self._client_rect_cache, self._title_cache, self._executable_path_cache, self._maximized_window_cache, self._fullscreen_window_cache):
+                for cache in (self._rect_cache, self._client_rect_cache, self._title_cache, self._executable_path_cache, self._real_window_cache, self._maximized_window_cache, self._fullscreen_window_cache):
                     cache.pop(hwnd, None)
                 self._window_exists_cache[hwnd] = False
+            clear_exe_cache()
         self._z_order_changes_detected = True
 
     def _on_location_or_name_event(self, hook, event, hwnd, id_object, id_child, id_thread, event_time):
@@ -212,6 +216,7 @@ class WindowsWatcher:
             if id_object != OBJID_WINDOW or id_child != CHILDID_SELF:
                 return
             with self._lock:
+                self._real_window_cache.pop(hwnd, None)
                 if event == EVENT_OBJECT_LOCATIONCHANGE:
                     self._rect_cache.pop(hwnd, None)
                     self._client_rect_cache.pop(hwnd, None)
@@ -228,23 +233,25 @@ class WindowsWatcher:
     def clear_cache(self) -> None:
         """Invalidates the neighbor cache, the window list and the foreground/exists/visible/minimized/maximized/fullscreen caches,
         but only if a window event (create/destroy/show/hide/reorder/foreground/minimize/...) happened since the last call.
-        The rect, client rect and title caches are not touched here; they are invalidated per window by location/name/destroy events."""
+        The rect, client rect, title and executable path caches are not touched here; rect, client rect and title are invalidated
+        per window by location/name/destroy events, the executable path by destroy events or a process id change."""
         with self._lock:
             if not self._z_order_changes_detected:
                 return
             self._z_order_changes_detected = False
             self._window_neighbors_cache.clear()
-            self._window_list_cache.clear()
+            self._window_list_cache = None
 
             self._foreground_window_cache = None
             self._window_exists_cache.clear()
+            self._real_window_cache.clear()
             self._visible_window_cache.clear()
             self._minimized_window_cache.clear()
             self._maximized_window_cache.clear()
             self._fullscreen_window_cache.clear()
 
     def get_real_window_above(self, hwnd: int) -> tuple[int | None, int | None]:
-        """Returns (nearest real (non-transparent/non-tool) window above `hwnd`, window directly above `hwnd`); each may be None."""
+        """Returns (nearest real window (see `is_real_window`) above `hwnd`, window directly above `hwnd`); each may be None."""
         with self._lock:
             entry = self._window_neighbors_cache.get(hwnd)
             if entry is not None and entry.real_window_above is not _MISSING and entry.window_above is not _MISSING:
@@ -273,7 +280,7 @@ class WindowsWatcher:
         return above
 
     def get_real_window_below(self, hwnd: int) -> tuple[int | None, int | None]:
-        """Returns (nearest real (non-transparent/non-tool) window below `hwnd`, window directly below `hwnd`); each may be None."""
+        """Returns (nearest real window (see `is_real_window`) below `hwnd`, window directly below `hwnd`); each may be None."""
         with self._lock:
             entry = self._window_neighbors_cache.get(hwnd)
             if entry is not None and entry.real_window_below is not _MISSING and entry.window_below is not _MISSING:
@@ -302,18 +309,27 @@ class WindowsWatcher:
         return below
 
     def get_window_rect(self, hwnd: int) -> XYXY_Rectangle | None:
-        """Returns the geometry of `hwnd` or None if the window does not exist (a minimized window typically has off-screen coordinates)."""
+        """Returns the visible frame of `hwnd` (without the invisible resize borders) or None if the window does not exist (a minimized window typically has off-screen coordinates)."""
         if not self.window_exists(hwnd):
             return None
         with self._lock:
             if hwnd not in self._rect_cache:
                 try:
-                    left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+                    left, top, right, bottom = self._query_frame_rect(hwnd)
                 except win32gui.error:      # destroyed after the cached exists check
                     return None
                 rect = XYXY_Rectangle(left, top, right, bottom)
                 self._rect_cache[hwnd] = rect
             return self._rect_cache[hwnd]
+
+    @staticmethod
+    def _query_frame_rect(hwnd: int) -> tuple[int, int, int, int]:
+        """DWM frame bounds; falls back to GetWindowRect for minimized windows or if DWM fails."""
+        if not win32gui.IsIconic(hwnd):
+            rect = wintypes.RECT()
+            if _dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), DWMWA_EXTENDED_FRAME_BOUNDS, ctypes.byref(rect), ctypes.sizeof(rect)) == 0:
+                return rect.left, rect.top, rect.right, rect.bottom
+        return win32gui.GetWindowRect(hwnd)
 
     def get_window_title(self, hwnd: int) -> str | None:
         """Returns the title of `hwnd` or None if the window does not exist."""
@@ -391,16 +407,17 @@ class WindowsWatcher:
         path = self.get_window_executable_path(hwnd)
         return os.path.basename(path) if path else None
 
-    def find_windows_by_process(self, process_name: str, visible_only: bool = True) -> list[int]:
+    def find_windows_by_process(self, process_name: str, real_only: bool = True) -> list[int]:
         """Returns the hwnds of all top-level windows owned by a process whose executable file name equals `process_name`
         (ignoring case), ordered from the topmost to the bottommost. A name without an extension also matches the
-        executable name without its extension ("notepad" matches "notepad.exe"). An empty name matches nothing."""
+        executable name without its extension ("notepad" matches "notepad.exe"). An empty name matches nothing.
+        With `real_only` only real windows are searched (see `is_real_window`)."""
         if not process_name:
             return []
         needle = process_name.casefold()
         match_without_extension = os.path.splitext(needle)[1] == ""
         matches: list[int] = []
-        for hwnd in self.get_all_windows(visible_only):
+        for hwnd in self.get_all_windows(real_only):
             name = self.get_window_process_name(hwnd)
             if name is None:
                 continue
@@ -409,35 +426,37 @@ class WindowsWatcher:
                 matches.append(hwnd)
         return matches
 
-    def get_all_windows(self, visible_only: bool = True) -> list[int]:
+    def get_all_windows(self, real_only: bool = True) -> list[int]:
         """Returns the hwnds of all top-level windows ordered from the topmost to the bottommost in the z-order.
-        With `visible_only` hidden windows are skipped (minimized windows still count as visible)."""
+        With `real_only` only real windows are returned (see `is_real_window`; minimized windows are skipped)."""
         with self._lock:
-            cached = self._window_list_cache.get(visible_only)
-            if cached is not None:
-                return list(cached)
+            hwnds = self._window_list_cache
 
-        hwnds: list[int] = []
+        if hwnds is None:
+            hwnds = []
 
-        def collect(hwnd: int, _extra) -> bool:
-            if not visible_only or win32gui.IsWindowVisible(hwnd):
+            def collect(hwnd: int, _extra) -> bool:
                 hwnds.append(hwnd)
-            return True
+                return True
 
-        win32gui.EnumWindows(collect, None)
+            win32gui.EnumWindows(collect, None)
 
-        with self._lock:
-            self._window_list_cache[visible_only] = hwnds
+            with self._lock:
+                self._window_list_cache = hwnds
+
+        if real_only:
+            return [hwnd for hwnd in hwnds if self.is_real_window(hwnd)]
         return list(hwnds)
 
-    def find_windows(self, title: str, exact: bool = False, case_sensitive: bool = False, visible_only: bool = True) -> list[int]:
+    def find_windows(self, title: str, exact: bool = False, case_sensitive: bool = False, real_only: bool = True) -> list[int]:
         """Returns the hwnds of all top-level windows whose title equals (`exact`) or contains `title`,
-        ordered from the topmost to the bottommost. An empty `title` matches nothing."""
+        ordered from the topmost to the bottommost. An empty `title` matches nothing.
+        With `real_only` only real windows are searched (see `is_real_window`)."""
         if not title:
             return []
         needle = title if case_sensitive else title.casefold()
         matches: list[int] = []
-        for hwnd in self.get_all_windows(visible_only):
+        for hwnd in self.get_all_windows(real_only):
             text = self.get_window_title(hwnd)
             if text is None:
                 continue
@@ -466,6 +485,20 @@ class WindowsWatcher:
             if hwnd not in self._window_exists_cache:
                 self._window_exists_cache[hwnd] =  bool(win32gui.IsWindow(hwnd))
             return self._window_exists_cache[hwnd]
+
+    def is_real_window(self, hwnd: int) -> bool | None:
+        """Returns whether `hwnd` is a real window, None if it does not exist. A real window is visible, not minimized,
+        not cloaked (e.g. on another virtual desktop), has no owner, is not click-through (WS_EX_TRANSPARENT), has a title,
+        is larger than 1x1 and passes the class/title/executable filters configured in `neighbors`."""
+        if not self.window_exists(hwnd):
+            return None
+        with self._lock:
+            if hwnd not in self._real_window_cache:
+                try:
+                    self._real_window_cache[hwnd] = is_real_window(hwnd)
+                except win32gui.error:      # destroyed after the cached exists check
+                    return None
+            return self._real_window_cache[hwnd]
 
     def is_window_visible(self, hwnd: int) -> bool | None:
         """Returns whether `hwnd` has the visible style (minimized windows count as visible), None if it does not exist."""
